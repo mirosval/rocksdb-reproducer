@@ -1,77 +1,70 @@
-# RocksDB Miscompilation Reproducer
+# RocksDB SIGTRAP Crash - Minimal Reproducer
 
-This project reproduces a SIGTRAP crash in RocksDB when using merge operators with bitcode serialization.
+Minimal reproducer for a SIGTRAP crash in RocksDB 0.23.0 with merge operators.
 
-## Problem Description
-
-- **Symptom**: Program crashes with exit code 133 (SIGTRAP/SIGILL)
-- **When**: During database cleanup (Drop) after WriteBatch merge operations
-- **Where**: In RocksDB C++ destructor/cleanup code
-- **Environment**: Nix unstable (recent versions), likely LLVM/toolchain related
-- **RocksDB version**: 0.23.0
-- **Bitcode version**: 0.6
-
-## Reproduction
+## Quick Start
 
 ```bash
-# Release mode (crashes)
 cargo run --release
-
-# Debug mode (also crashes)
-cargo run
 ```
 
-Both crash with exit code 133 (SIGTRAP) during database cleanup.
+Crashes with exit code 133 (SIGTRAP) during database cleanup.
 
-## What the Test Does
+## Required Conditions
 
-1. Creates a RocksDB database with a custom merge operator (`hll_merge`)
-2. Performs 5 WriteBatches, each with 20 merge operations
-3. Verifies the merged result (cardinality = 100)
-4. **Crashes during cleanup** when the DB handle is dropped
+All of these conditions are **necessary** to trigger the crash:
+
+1. **Merge operator** - A custom merge operator must be registered
+2. **Multiple WriteBatches** - At least 2 separate WriteBatch operations
+3. **Merge operations** - At least one merge per batch
+4. **WAL disabled** - `write_options.disable_wal(true)` is crucial
+
+## What Doesn't Trigger the Crash
+
+- Single WriteBatch (even with many merges)
+- Direct merge operations (without WriteBatch)
+- WAL enabled (default)
+- No merge operator
+
+## The Code
+
+The entire reproducer is just ~50 lines:
+- Simple byte concatenation merge operator
+- Two WriteBatches with one merge each
+- All operations complete successfully
+- Crashes during DB cleanup/drop
 
 ## Output
 
 ```
-Running minimal RocksDB crash reproducer...
-Performing WriteBatch merge operations...
-  Batch 1 completed
-  Batch 2 completed
-  Batch 3 completed
-  Batch 4 completed
-  Batch 5 completed
-Verifying result...
-  Cardinality: 100 (expected: 100)
-Test completed, cleaning up...
-[SIGTRAP - Exit code 133]
+Minimal RocksDB SIGTRAP reproducer
+WriteBatch 1...
+WriteBatch 2...
+Verify result...
+Result: "ab"
+Cleanup...
+[Exit: 133 - SIGTRAP]
 ```
 
-## Configuration
+## Technical Details
 
-The RocksDB configuration matches the failing project:
-- Merge operator: `hll_merge` (associative)
-- Parallelism: 1
-- Max write buffer number: 2
-- Write buffer size: 64MB
-- WAL disabled
+- **RocksDB version**: 0.23.0 (librocksdb-sys 0.17.3+10.4.2)
+- **Crash location**: During `DB::drop()` after all operations complete
+- **Environment**: Reproducible on macOS, likely worse on Linux/Nix unstable
+- **Root cause**: Likely miscompilation or FFI issue in RocksDB C++ cleanup code when WAL is disabled
 
-## Crash Location
+## Dependencies
 
-The crash occurs after all operations complete successfully:
-- ✓ All merge operations complete
-- ✓ Data is read back and verified correctly
-- ✗ Crashes during `DB::drop()` or cleanup
+Minimal:
+- `rocksdb = "0.23.0"`
+- `tempfile = "3"`
 
-This suggests the issue is in RocksDB's cleanup/destructor code, possibly related to:
-- Flushing pending merge operations
-- Compaction background tasks
-- Memory deallocation in the C++ layer
-- FFI boundary issues with optimized code
+No bitcode, no serde, no complex data structures needed!
 
 ## Next Steps
 
-1. Test with different Nix/toolchain versions to identify the breaking change
-2. Test with different RocksDB/LLVM configurations
-3. Bisect nix-unstable to find which change caused the regression
-4. Try building RocksDB with different compiler flags
-5. Report upstream to rust-rocksdb or RocksDB projects
+This minimal reproducer makes it much easier to:
+1. Bisect to find the exact toolchain/compiler version that introduced the bug
+2. Report upstream to rust-rocksdb or RocksDB
+3. Debug with gdb/lldb to get C++ stack traces
+4. Test potential fixes
