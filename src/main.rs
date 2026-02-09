@@ -23,7 +23,7 @@ fn main() {
     let temp_dir = tempfile::tempdir().unwrap();
     let mut options = Options::default();
     options.create_if_missing(true);
-    // options.set_merge_operator_associative("merge", merge_concat);
+    options.set_merge_operator_associative("merge", merge_concat);
 
     let db = DB::open(&options, temp_dir.path()).unwrap();
 
@@ -34,17 +34,6 @@ fn main() {
     let mut batch1 = WriteBatch::new();
     batch1.merge(b"key", b"a");
     db.write_opt(batch1, &write_options).unwrap();
-
-    // println!("WriteBatch 2...");
-    // let mut batch2 = WriteBatch::new();
-    // batch2.merge(b"key", b"b");
-    // db.write_opt(batch2, &write_options).unwrap();
-    //
-    // println!("Verify result...");
-    // if let Some(val) = db.get(b"key").unwrap() {
-    //     assert_eq!(&val[..], b"ab");
-    //     println!("Result: {:?}", std::str::from_utf8(&val).unwrap());
-    // }
 
     println!("Cleanup...");
     // SIGTRAP happens here during drop
